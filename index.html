@@ -108,6 +108,11 @@
     <button class="ad" id="adChest">📺 神秘宝箱</button>
   </div>
 
+  <div class="row" id="tapRow" style="display:none">
+    <button id="lbBtn">🏆 排行榜</button>
+    <button id="achBtn">🎖️ 成就</button>
+  </div>
+
   <footer>
     H5 原型 · 进度自动保存在本机浏览器<br>
     广告按钮为模拟激励视频，上架时替换为平台广告 SDK
@@ -148,7 +153,7 @@ let selected = -1;
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; }
 }
-function save() { S.lastSeen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { S.lastSeen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); if (typeof TapBridge !== 'undefined') TapBridge.onSave(); }
 const energyMax = () => 30 + (S.level - 1) * 10;
 const upgradeCost = () => S.level >= 5 ? null : [0, 200, 600, 1500, 4000][S.level];
 const itemInfo = it => CHAINS[it.chain].items[it.tier];
@@ -285,7 +290,7 @@ function tapCell(i) {
       const r = cell.getBoundingClientRect();
       floatText(r.left + r.width / 2 - 20, r.top, "合成!");
     }
-    if (S.board[i].tier === 4) toast("👑 合成招牌菜！等一位识货的顾客");
+    if (S.board[i].tier === 4) { toast("👑 合成招牌菜！等一位识货的顾客"); TapBridge.onSignature(); }
     return;
   }
   if (!b) { S.board[i] = a; S.board[selected] = null; selected = -1; render(); return; }
@@ -312,6 +317,7 @@ function serveOrder(i, el) {
     const r = el.getBoundingClientRect();
     floatText(r.left + r.width / 2 - 26, r.top, `🪙+${gain}`);
   }
+  TapBridge.onServe();
   if (S.served === 1) $("hint").textContent = "出餐成功！攒金币升级摊位，解锁更高收益和体力上限。";
   render();
 }
@@ -330,6 +336,7 @@ $("upgradeBtn").onclick = () => {
   S.coins -= cost; S.level++;
   S.energy = energyMax();
   toast(`🎉 摊位升级为「${STALLS[S.level - 1]}」！体力上限提升，进货偶尔出高级食材`);
+  TapBridge.onUpgrade();
   beep(784); setTimeout(() => beep(1046), 100); setTimeout(() => beep(1568), 200);
   render();
 };
@@ -363,6 +370,93 @@ $("adChest").onclick = () => showAd(() => {
   else { S.coins += 100; toast("摊位满了，宝箱折算 🪙+100"); }
 });
 
+
+// ---------- TapTap platform bridge (cloud save / leaderboard / achievements) ----------
+// Safe-degrades outside TapTap: localStorage only, buttons hidden.
+// LEADERBOARD_ID is filled from `game-service +export-constants` after the
+// leaderboard is created in the developer console; empty = leaderboard off.
+const LEADERBOARD_ID = "";
+const TapBridge = (() => {
+  const tap = globalThis.tap;
+  const cloud = (typeof tap?.getCloudSaveManager === "function" &&
+                 typeof tap?.getFileSystemManager === "function" &&
+                 tap?.env?.USER_DATA_PATH) ? tap.getCloudSaveManager() : null;
+  const fs = cloud ? tap.getFileSystemManager() : null;
+  const lb = typeof tap?.getLeaderboardManager === "function" ? tap.getLeaderboardManager() : null;
+  const ach = typeof tap?.createAchievementManager === "function"
+    ? tap.createAchievementManager({ toastEnable: true }) : null;
+  let archiveUUID = null, lastUpload = 0, uploading = false;
+  const unlocked = new Set(JSON.parse(localStorage.getItem("nm-ach") || "[]"));
+
+  if (lb || ach) document.getElementById("tapRow").style.display = "flex";
+  const lbBtn = document.getElementById("lbBtn"), achBtn = document.getElementById("achBtn");
+  if (lbBtn) lbBtn.onclick = () => lb && LEADERBOARD_ID && lb.openLeaderboard({
+    leaderboardId: LEADERBOARD_ID, collection: "public",
+    callback: { onSuccess: () => {}, onFailure: () => {} } });
+  if (achBtn) achBtn.onclick = () => ach && ach.showAchievements();
+
+  function unlock(id) {
+    if (unlocked.has(id)) return;
+    unlocked.add(id);
+    localStorage.setItem("nm-ach", JSON.stringify([...unlocked]));
+    ach && ach.unlockAchievement({ achievementId: id });
+  }
+  function submitScore() {
+    if (!lb || !LEADERBOARD_ID) return;
+    lb.submitScores({ scores: [{ leaderboardId: LEADERBOARD_ID, score: Math.trunc(S.served) }],
+      callback: { onSuccess: () => {}, onFailure: () => {} } });
+  }
+  function cloudSync() {
+    if (!cloud || uploading || Date.now() - lastUpload < 60000) return;
+    uploading = true; lastUpload = Date.now();
+    const filePath = `${tap.env.USER_DATA_PATH}/save.json`;
+    fs.writeFile({ filePath, data: JSON.stringify(S), encoding: "utf8",
+      success: () => {
+        const opts = { archiveMetaData: { name: "main_save",
+            summary: `Lv.${S.level} served ${S.served}`, playtime: 0 },
+          archiveFilePath: filePath,
+          success: res => { archiveUUID = res.uuid || archiveUUID; uploading = false; },
+          fail: () => { uploading = false; } };
+        archiveUUID ? cloud.updateArchive({ archiveUUID, ...opts }) : cloud.createArchive(opts);
+      },
+      fail: () => { uploading = false; } });
+  }
+  function cloudLoad() {
+    if (!cloud) return;
+    cloud.getArchiveList({ success: res => {
+      const saves = (res && res.saves) || [];
+      if (!saves.length) return;  // empty cloud never overwrites local
+      const latest = saves[0]; archiveUUID = latest.uuid;
+      const filePath = `${tap.env.USER_DATA_PATH}/save.json`;
+      cloud.getArchiveData({ archiveUUID: latest.uuid, archiveFileId: latest.fileId,
+        targetFilePath: filePath,
+        success: r => fs.readFile({ filePath: r.filePath, encoding: "utf8",
+          success: f => { try {
+            const remote = JSON.parse(f.data);
+            if (remote && (remote.served || 0) > (S.served || 0)) { S = remote; render(); }
+          } catch { /* keep local */ } },
+          fail: () => {} }),
+        fail: () => {} });
+    }, fail: () => {} });
+  }
+  return {
+    init() { cloudLoad(); },
+    onSave() { cloudSync(); },
+    onServe() {
+      unlock("first_serve");
+      if (S.served >= 50) unlock("serve_50");
+      if (S.served >= 100) unlock("serve_100");
+      if (S.stars >= 500) unlock("stars_500");
+      submitScore();
+    },
+    onSignature() { unlock("first_signature"); },
+    onUpgrade() {
+      if (S.level >= 3) unlock("stall_lv3");
+      if (S.level >= 5) unlock("stall_lv5");
+    },
+  };
+})();
+
 // ---------- timers ----------
 setInterval(() => {  // patience + energy regen, 1s tick
   let changed = false;
@@ -376,6 +470,7 @@ setInterval(() => {  // patience + energy regen, 1s tick
 }, 1000);
 
 render();
+TapBridge.init();
 if (S.served === 0) setTimeout(() => toast("欢迎来到夜市！先点进货按钮试试 🏮"), 500);
 </script>
 </body>

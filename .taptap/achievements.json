@@ -1,0 +1,9 @@
+{"achievements":[
+ {"display_id":"first_serve","title":"开张大吉","sub_title":"完成第一单出餐","is_step":false,"icon_file":"icons/first_serve.png"},
+ {"display_id":"serve_50","title":"熟练摊主","sub_title":"累计出餐 50 单","is_step":false,"icon_file":"icons/serve_50.png"},
+ {"display_id":"serve_100","title":"夜市红人","sub_title":"累计出餐 100 单","is_step":false,"icon_file":"icons/serve_100.png"},
+ {"display_id":"first_signature","title":"招牌诞生","sub_title":"首次合成招牌菜","is_step":false,"icon_file":"icons/first_signature.png"},
+ {"display_id":"stall_lv3","title":"人气档口","sub_title":"摊位升级到 3 级","is_step":false,"icon_file":"icons/stall_lv3.png"},
+ {"display_id":"stall_lv5","title":"美食街招牌","sub_title":"摊位升级到最高级","is_step":false,"icon_file":"icons/stall_lv5.png"},
+ {"display_id":"stars_500","title":"口碑爆棚","sub_title":"累计口碑达到 500","is_step":false,"icon_file":"icons/stars_500.png"}
+]}
