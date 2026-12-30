@@ -1,4 +1,4 @@
-# 夜市摊主 Night Market Stall
+# 烟火合成摊 Night Market Merge Stall
 
 合成食材、出餐赚钱，把路边摊做成美食街。单文件 H5 小游戏原型，
 为 TapTap / 微信小游戏 IAA（激励视频广告）变现设计。
