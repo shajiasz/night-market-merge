@@ -373,7 +373,23 @@ $("upgradeBtn").onclick = () => {
 };
 
 // ---------- simulated rewarded ads ----------
+let rewardedAd = null, pendingReward = null;
 function showAd(reward) {
+  const tap = globalThis.tap;
+  if (typeof tap?.createRewardedVideoAd === "function") {
+    if (!rewardedAd) {
+      rewardedAd = tap.createRewardedVideoAd({ orientation: "portrait" });
+      rewardedAd.onClose((res) => {
+        if (res && res.isEnded && pendingReward) { const r = pendingReward; pendingReward = null; r(); render(); }
+        else { pendingReward = null; toast("提前关闭广告，没有奖励哦"); }
+      });
+      rewardedAd.onError(() => { pendingReward = null; toast("广告加载失败，稍后再试"); });
+    }
+    pendingReward = reward;
+    rewardedAd.show().catch(() => rewardedAd.load().then(() => rewardedAd.show())
+      .catch(() => { pendingReward = null; toast("暂时没有广告，稍后再试"); }));
+    return;
+  }
   const modal = $("adModal");
   modal.style.display = "flex";
   let n = 3;

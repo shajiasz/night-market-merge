@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "data": {
+    "assetId": "2000427",
+    "height": 1080,
+    "info": {
+      "format": "png",
+      "height": 1080,
+      "image_ave": {
+        "rgb": "0x200020"
+      },
+      "size": 72576,
+      "width": 1920
+    },
+    "url": "https://img-tc.tapimg.com/market/images/bbbe0878b3a88b74be966d14a14b9669.png",
+    "width": 1920
+  }
+}
